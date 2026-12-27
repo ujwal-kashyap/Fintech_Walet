@@ -26,4 +26,7 @@ class TransferRequest(BaseModel):
      amount:Decimal=Field(gt=0,decimal_places=2,max_digits=18)
      pin:str=Field(min_length=6,max_length=6,pattern=r"^\d{6}$")
 class SetWalletPin(BaseModel):
-    pin:str=Field(min_length=6,max_length=6,pattern=r"^\d{6}$")     
+    pin:str=Field(min_length=6,max_length=6,pattern=r"^\d{6}$") 
+class ChangeWalletPin(BaseModel):
+    current_pin:str=Field(min_length=6,max_length=6,pattern=r"^\d{6}$") 
+    new_pin:str=Field(min_length=6,max_length=6,pattern=r"^\d{6}$") 
