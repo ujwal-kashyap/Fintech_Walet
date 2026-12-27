@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import Wallet, User,Transaction
 from dependencies import get_current_user
-from schemas import DepositRequest,WithdrawRequest,TransferRequest,SetWalletPin
+from schemas import DepositRequest,WithdrawRequest,TransferRequest,SetWalletPin,ChangeWalletPin
 from datetime import datetime, timedelta, timezone,date
 from auth import hash_pin,verify_pin
 router=APIRouter()
@@ -133,8 +133,40 @@ def set_wallet_pin(data:SetWalletPin,current_user: User = Depends(get_current_us
              db.rollback()
              raise  
     return{"message":"Wallet PIN set successfully"}
-
-
+@router.post("/pin/change")
+def change_pin(data: ChangeWalletPin,current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
+    wallet=db.query(Wallet).filter(
+        Wallet.user_id==current_user.id).with_for_update().first()
+    if not wallet:
+        raise HTTPException(status_code=404, detail="Wallet not found")
+    if wallet.pin_hash is None:
+        raise HTTPException(status_code=400,detail="Please set wallet PIN first")
+    now = datetime.now(timezone.utc)
+    if wallet.pin_locked_until is not None:
+        if wallet.pin_locked_until > now:
+            raise HTTPException(status_code=403,detail="Wallet PIN is temporarily locked")
+        wallet.pin_locked_until = None
+        wallet.pin_failed_attempts=0
+    if not verify_pin(data.current_pin, wallet.pin_hash):
+        wallet.pin_failed_attempts+=1
+        if wallet.pin_failed_attempts>=5:
+            wallet.pin_locked_until = now + timedelta(minutes=15)
+            db.commit()
+            raise HTTPException(status_code=403,detail="PIN locked for 15 minutes")
+        db.commit()
+        raise HTTPException(status_code=400,detail="Invalid current PIN")
+    if verify_pin(data.new_pin, wallet.pin_hash):
+        raise HTTPException(status_code=400,detail="New PIN must be different")
+    try:
+        wallet.pin_hash = hash_pin(data.new_pin)
+        wallet.pin_failed_attempts = 0
+        wallet.pin_locked_until = None
+        db.commit()
+        db.refresh(wallet)
+    except Exception:
+        db.rollback()
+        raise
+    return {"message": "Wallet PIN changed successfully"}
 
 @router.post("/transfer")
 def wallet_to_wallet_transfer(data: TransferRequest,current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
