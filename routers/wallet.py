@@ -6,6 +6,7 @@ from dependencies import get_current_user
 from schemas import DepositRequest,WithdrawRequest,TransferRequest,SetWalletPin,ChangeWalletPin
 from datetime import datetime, timedelta, timezone,date
 from auth import hash_pin,verify_pin
+import uuid
 router=APIRouter()
 @router.get("/balance")
 def check_balance(current_user:User=Depends(get_current_user),db: Session = Depends(get_db)):
@@ -25,8 +26,9 @@ def deposit(deposit_data: DepositRequest,current_user: User = Depends(get_curren
          raise HTTPException(status_code=400,detail='wallet not active ')
     try:    
         wallet.balance=wallet.balance+deposit_data.amount
-        transaction=Transaction(wallet_id=wallet.id,amount=deposit_data.amount,type='DEPOSIT',status='SUCCESS')
-        db.add(transaction)
+        reference_id=str(uuid.uuid4())
+        transaction=Transaction(wallet_id=wallet.id,reference_id=reference_id,amount=deposit_data.amount,type='DEPOSIT',status='SUCCESS')
+        db.add(transaction) 
         db.commit()
         db.refresh(wallet)
     except Exception:
@@ -34,6 +36,7 @@ def deposit(deposit_data: DepositRequest,current_user: User = Depends(get_curren
          raise
     return{"message": "Deposit successful",
         "balance": wallet.balance,
+        "reference_id": reference_id,
         "currency": wallet.currency,
         "deposited_amount": deposit_data.amount}
         
@@ -48,14 +51,15 @@ def withdraw(data: WithdrawRequest,current_user: User = Depends(get_current_user
          raise HTTPException(status_code=400,detail='insufficent balance')
     try:
         wallet.balance-=data.amount
-        transaction=Transaction(wallet_id=wallet.id,amount=data.amount,type='WITHDRAWAL',status="SUCCESS")
+        reference_id=str(uuid.uuid4())
+        transaction=Transaction(wallet_id=wallet.id,reference_id=reference_id,amount=data.amount,type='WITHDRAWAL',status="SUCCESS")
         db.add(transaction)
         db.commit()
         db.refresh(wallet)
     except Exception :
          db.rollback()
          raise  
-    return {"message":"Withdrawal successful", "balance": wallet.balance,"withdraw amount":data.amount}  
+    return {"message":"Withdrawal successful", "reference_id": reference_id, "balance": wallet.balance,"withdraw amount":data.amount}  
 
 
 @router.get("/transactions")
@@ -101,21 +105,22 @@ def get_transactions(
         "amount": t.amount,
         "type": t.type,
         "status": t.status,
+        "reference_id": t.reference_id,
         "sender_wallet_id": t.sender_wallet_id,
         "receiver_wallet_id": t.receiver_wallet_id,
 
         "sender_name": (
             db.query(User.username).join(Wallet, User.id == Wallet.user_id)
             .filter(Wallet.id == t.sender_wallet_id).scalar()
-            if t.sender_wallet_id else None
-        ),
+            if t.sender_wallet_id else None),
 
         "receiver_name": (
             db.query(User.username).join(Wallet, User.id == Wallet.user_id)
             .filter(Wallet.id == t.receiver_wallet_id).scalar()
-            if t.receiver_wallet_id else None),
-        "created_at": t.created_at}
+            if t.receiver_wallet_id else None),"created_at": t.created_at}
     for t in transactions]
+
+
 @router.post("/pin/set")
 def set_wallet_pin(data:SetWalletPin,current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
     wallet=db.query(Wallet).filter(Wallet.user_id==current_user.id).first()
@@ -216,15 +221,16 @@ def wallet_to_wallet_transfer(data: TransferRequest,current_user: User = Depends
     try:
         sender_wallet.balance-=data.amount
         receiver.balance += data.amount
+        reference_id=str(uuid.uuid4())
         sender_transaction = Transaction(
         wallet_id=sender_wallet.id,
         sender_wallet_id=sender_wallet.id,       
-        receiver_wallet_id=receiver.id,  
+        receiver_wallet_id=receiver.id,reference_id=reference_id,  
         amount=data.amount,
         type="TRANSFER_SENT",
         status="SUCCESS")
         receiver_transaction = Transaction(wallet_id=receiver.id,sender_wallet_id=sender_wallet.id,       
-    receiver_wallet_id=receiver.id,   
+    receiver_wallet_id=receiver.id,reference_id=reference_id,
     amount=data.amount,
     type="TRANSFER_RECEIVED",
     status="SUCCESS")
@@ -237,4 +243,4 @@ def wallet_to_wallet_transfer(data: TransferRequest,current_user: User = Depends
         raise
     return {"message": "Payment successful", "status": "SUCCESS",
             "sender_balance": sender_wallet.balance,
-                "receiver_balance": receiver.balance}   
+                "reference_id": reference_id}   

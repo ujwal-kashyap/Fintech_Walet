@@ -25,7 +25,8 @@ class Wallet(Base):
 class Transaction(Base):
     __tablename__="transactions"
     id=Column(Integer,primary_key=True,index=True,autoincrement=True)
-    wallet_id = Column(Integer, ForeignKey("wallets.id"), nullable=False)
+    wallet_id=Column(Integer, ForeignKey("wallets.id"), nullable=False)
+    reference_id=Column(String(36), nullable=True, index=True)
     amount=Column(Numeric   (18,2),nullable=False)
     type = Column(String(20), nullable=False)
     status = Column(String(20), nullable=False, default="SUCCESS")
