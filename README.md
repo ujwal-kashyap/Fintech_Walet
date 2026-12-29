@@ -1,1 +1,1 @@
-# Fintech_Walet
+# Fintech_Wallet
