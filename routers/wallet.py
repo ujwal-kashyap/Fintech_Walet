@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException   
+from fastapi import APIRouter, Depends, HTTPException,Header
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Wallet, User,Transaction
@@ -18,16 +18,41 @@ def check_balance(current_user:User=Depends(get_current_user),db: Session = Depe
         "currency": wallet.currency}
     
 @router.post("/deposit")
-def deposit(deposit_data: DepositRequest,current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
-    wallet=db.query(Wallet).filter(Wallet.user_id==current_user.id).first()
+def deposit(deposit_data: DepositRequest,  idempotency_key: str = Header(..., alias="Idempotency-Key",
+             min_length=1, max_length=100),
+            current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
+    wallet=db.query(Wallet).filter(Wallet.user_id==current_user.id).with_for_update().first()
     if not wallet:
             raise HTTPException(status_code=404,detail='wallet not found')
     if wallet.status!='active':
          raise HTTPException(status_code=400,detail='wallet not active ')
+    existing_transaction = db.query(Transaction).filter(
+    Transaction.wallet_id == wallet.id,
+    Transaction.idempotency_key == idempotency_key).first()
+
+    if existing_transaction:
+        if existing_transaction.amount != deposit_data.amount:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency key already used with a different amount")
+
+        db.rollback()
+        return {
+        "message": "Deposit already processed",
+        "reference_id": existing_transaction.reference_id,
+        "balance": wallet.balance,
+        "currency": wallet.currency,
+        "deposited_amount": existing_transaction.amount
+    }
     try:    
         wallet.balance=wallet.balance+deposit_data.amount
         reference_id=str(uuid.uuid4())
-        transaction=Transaction(wallet_id=wallet.id,reference_id=reference_id,amount=deposit_data.amount,type='DEPOSIT',status='SUCCESS')
+        transaction = Transaction(wallet_id=wallet.id,idempotency_key=idempotency_key,
+    reference_id=reference_id,
+    amount=deposit_data.amount,
+    type="DEPOSIT",
+    status="SUCCESS")       
         db.add(transaction) 
         db.commit()
         db.refresh(wallet)
@@ -42,7 +67,7 @@ def deposit(deposit_data: DepositRequest,current_user: User = Depends(get_curren
         
 @router.post("/withdraw")
 def withdraw(data: WithdrawRequest,current_user: User = Depends(get_current_user),db: Session = Depends(get_db)):
-    wallet=db.query(Wallet).filter(Wallet.user_id==current_user.id).first()
+    wallet=db.query(Wallet).filter(Wallet.user_id==current_user.id).with_for_update().first()
     if not wallet:
           raise HTTPException(status_code=404,detail='wallet not found')
     if wallet.status != "active":

@@ -1,4 +1,4 @@
-from sqlalchemy import Column,String,Integer,ForeignKey,Numeric,DateTime
+from sqlalchemy import Column,String,Integer,ForeignKey,Numeric,DateTime,UniqueConstraint
 from database import Base
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -24,6 +24,9 @@ class Wallet(Base):
     pin_locked_until = Column(DateTime(timezone=True), nullable=True)
 class Transaction(Base):
     __tablename__="transactions"
+    __table_args__ = (
+    UniqueConstraint("wallet_id", "idempotency_key", name="uq_wallet_idempotency_key"),)
+    idempotency_key = Column(String(100), nullable=True)
     id=Column(Integer,primary_key=True,index=True,autoincrement=True)
     wallet_id=Column(Integer, ForeignKey("wallets.id"), nullable=False)
     reference_id=Column(String(36), nullable=True, index=True)
