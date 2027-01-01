@@ -26,25 +26,22 @@ def deposit(deposit_data: DepositRequest,  idempotency_key: str = Header(..., al
             raise HTTPException(status_code=404,detail='wallet not found')
     if wallet.status!='active':
          raise HTTPException(status_code=400,detail='wallet not active ')
-    existing_transaction = db.query(Transaction).filter(
-    Transaction.wallet_id == wallet.id,
-    Transaction.idempotency_key == idempotency_key).first()
-
+    existing_transaction = db.query(Transaction).filter(Transaction.wallet_id == wallet.id,
+    Transaction.idempotency_key==idempotency_key,Transaction.type=="DEPOSIT").first()
     if existing_transaction:
-        if existing_transaction.amount != deposit_data.amount:
+        if deposit_data.amount!=existing_transaction.amount:
             db.rollback()
             raise HTTPException(
                 status_code=409,
                 detail="Idempotency key already used with a different amount")
-
+        response = {"message": "Deposit already processed",
+            "reference_id": existing_transaction.reference_id,
+            "balance": wallet.balance,
+            "currency": wallet.currency,
+            "deposited_amount": existing_transaction.amount}
         db.rollback()
-        return {
-        "message": "Deposit already processed",
-        "reference_id": existing_transaction.reference_id,
-        "balance": wallet.balance,
-        "currency": wallet.currency,
-        "deposited_amount": existing_transaction.amount
-    }
+        return response
+
     try:    
         wallet.balance=wallet.balance+deposit_data.amount
         reference_id=str(uuid.uuid4())

@@ -5,6 +5,7 @@
 venv/
 .venv/
 env/
+venv-wsl
 
 # Python cache
 __pycache__/
